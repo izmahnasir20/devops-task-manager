@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DevOps Task Manager</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 40px 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 28px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    h1 { margin: 0 0 4px; font-size: 1.5rem; }
+    .sub { margin: 0 0 20px; color: #94a3b8; font-size: 0.9rem; }
+    .status { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+    .pill {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #334155;
+    }
+    .pill.up { background: #14532d; color: #bbf7d0; }
+    .pill.down { background: #7f1d1d; color: #fecaca; }
+    form { display: flex; gap: 8px; margin-bottom: 18px; }
+    input[type="text"] {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: inherit;
+      font-size: 1rem;
+    }
+    button {
+      cursor: pointer;
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 16px;
+      background: #3b82f6;
+      color: white;
+      font-size: 1rem;
+    }
+    button:hover { background: #2563eb; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #0f172a;
+      margin-bottom: 8px;
+    }
+    li span { flex: 1; cursor: pointer; }
+    li.done span { text-decoration: line-through; color: #64748b; }
+    li button { padding: 4px 10px; background: #475569; font-size: 0.85rem; }
+    li button:hover { background: #dc2626; }
+    .empty { color: #64748b; text-align: center; padding: 16px 0; }
+    .source { margin-top: 14px; font-size: 0.8rem; color: #94a3b8; text-align: right; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>DevOps Task Manager</h1>
+    <p class="sub">Nginx &rarr; Node.js &rarr; MySQL + Redis (Docker containers, automated builds with Jenkins)</p>
+
+    <div class="status">
+      <span class="pill" id="pill-api">API: ...</span>
+      <span class="pill" id="pill-db">MySQL: ...</span>
+      <span class="pill" id="pill-cache">Redis: ...</span>
+    </div>
+
+    <form id="add-form">
+      <input type="text" id="title" placeholder="Write a new task..." autocomplete="off" />
+      <button type="submit">Add</button>
+    </form>
+
+    <ul id="list"></ul>
+    <div class="source" id="source"></div>
+  </div>
+
+  <script>
+    const listEl = document.getElementById('list');
+    const sourceEl = document.getElementById('source');
+
+    function setPill(id, label, up) {
+      const el = document.getElementById(id);
+      el.textContent = label + ': ' + (up ? 'up' : 'down');
+      el.className = 'pill ' + (up ? 'up' : 'down');
+    }
+
+    async function loadHealth() {
+      try {
+        const res = await fetch('/api/health');
+        const data = await res.json();
+        setPill('pill-api', 'API', true);
+        setPill('pill-db', 'MySQL', data.database === 'up');
+        setPill('pill-cache', 'Redis', data.cache === 'up');
+      } catch (e) {
+        setPill('pill-api', 'API', false);
+        setPill('pill-db', 'MySQL', false);
+        setPill('pill-cache', 'Redis', false);
+      }
+    }
+
+    async function loadTasks() {
+      const res = await fetch('/api/tasks');
+      const data = await res.json();
+      listEl.innerHTML = '';
+      if (!data.tasks.length) {
+        listEl.innerHTML = '<div class="empty">No tasks yet</div>';
+      }
+      data.tasks.forEach((t) => {
+        const li = document.createElement('li');
+        if (t.done) li.className = 'done';
+        const span = document.createElement('span');
+        span.textContent = t.title;
+        span.onclick = async () => {
+          await fetch('/api/tasks/' + t.id + '/toggle', { method: 'PUT' });
+          refresh();
+        };
+        const del = document.createElement('button');
+        del.textContent = 'Delete';
+        del.onclick = async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'DELETE' });
+          refresh();
+        };
+        li.append(span, del);
+        listEl.appendChild(li);
+      });
+      sourceEl.textContent = 'Data source: ' + data.source + (data.source === 'cache' ? ' (Redis)' : ' (MySQL)');
+    }
+
+    document.getElementById('add-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('title');
+      const title = input.value.trim();
+      if (!title) return;
+      await fetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+      input.value = '';
+      refresh();
+    });
+
+    function refresh() {
+      loadHealth();
+      loadTasks().catch(() => {
+        listEl.innerHTML = '<div class="empty">Could not connect to the backend</div>';
+      });
+    }
+
+    refresh();
+  </script>
+</body>
+</html>
